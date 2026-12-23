@@ -65,6 +65,8 @@ import {
   ScreenOutScreen,
   SubmittedScreen,
 } from "@/components/v2/survey-card-shared"
+import { AgreementLine } from "@/components/agreement-line"
+import { SUBMIT_LABEL } from "@/lib/consent"
 
 // Why selling: this site's /v3 answers (same ids its zero-distraction form sends and scores).
 const CLIENT_REASON_OPTIONS = [
@@ -198,7 +200,6 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
   const [dmAsk, setDmAsk] = useState<string[]>([])
   const [dmMobile, setDmMobile] = useState(false)
   const [reasonDraft, setReasonDraft] = useState("")
-  const [tcpaConsent, setTcpaConsent] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [isDisqualified, setIsDisqualified] = useState(false)
   const [disqualifyReason, setDisqualifyReason] = useState("")
@@ -217,6 +218,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
   const formStartTime = useRef<number>(Date.now())
   const trackingRef = useRef(captureTrackingData())
   const stage1EventIdRef = useRef<string>("")
+  // Two-step: sealed proof of the agreement given on the contact screen.
+  const consentTokenRef = useRef<string | undefined>(undefined)
   const completeSentRef = useRef(false)
   // One-step: contact details are in and the lead has not been sent yet.
   const leadPendingRef = useRef(false)
@@ -420,7 +423,6 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
     if (!emailCheck.valid) errors.email = emailCheck.msg
     const phoneCheck = validatePhone(surveyData.phone)
     if (!phoneCheck.valid) errors.phone = phoneCheck.msg
-    if (!tcpaConsent) errors.tcpaConsent = "Please check the box to continue."
 
     if (Object.keys(errors).length > 0) {
       setValidationErrors(errors)
@@ -476,7 +478,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
         condition: surveyData.condition,
         isLegalOwner: "",
         listedOnMarket: surveyData.listedOnMarket,
-        tcpa_consent: tcpaConsent,
+        // Agreed by submitting: the line under the button links to the Terms.
+        tcpa_consent: true,
         source: `${leadSource} (Stage 1)`,
         submittedAt: new Date().toISOString(),
         meta_event_id: earlyEventId,
@@ -491,7 +494,13 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-        .then((r) => r.json() as Promise<{ matched?: boolean; is_mobile?: boolean; ask?: string[]; screened_out?: boolean; excellent_bypass?: boolean; demo?: DemoInfo | null }>)
+        .then((r) => r.json() as Promise<{ matched?: boolean; is_mobile?: boolean; ask?: string[]; screened_out?: boolean; excellent_bypass?: boolean; consent_token?: string; demo?: DemoInfo | null }>)
+        .then((j) => {
+          // Sealed proof of the agreement, sent back with the finished lead (lib/consent-server.ts).
+          // Kept even when the answer comes after the wait below ends.
+          if (typeof j?.consent_token === "string") consentTokenRef.current = j.consent_token
+          return j
+        })
         .catch(() => null)
       const res = await Promise.race([post, new Promise<null>((resolve) => setTimeout(() => resolve(null), EARLY_POST_MAX_WAIT_MS))])
       answered = !!res
@@ -634,8 +643,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
         record_check: true,
         // One-step posts once, like today's one-step form (no lead_stage).
         ...(oneStep
-          ? { record_mode: 'one-step', tcpa_consent: tcpaConsent, lead_stage: 'complete' }
-          : { lead_stage: 'complete', stage1_event_id: stage1EventIdRef.current }),
+          ? { record_mode: 'one-step', tcpa_consent: true, lead_stage: 'complete' }
+          : { lead_stage: 'complete', stage1_event_id: stage1EventIdRef.current, tcpa_consent: true, consent_token: consentTokenRef.current }),
         ...scenarioField,
       }
       // Submit FIRST; only fire the Meta Pixel on a CONFIRMED successful submit.
@@ -759,6 +768,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
           submittedAt: new Date().toISOString(),
           stage1_event_id: stage1EventIdRef.current,
           ...trackingRef.current,
+          tcpa_consent: true,
+          consent_token: consentTokenRef.current,
         }),
       }).catch(() => undefined)
     } catch {
@@ -974,25 +985,6 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
                   {validationErrors.phone && <p className="mt-1 text-xs text-red-500">{validationErrors.phone}</p>}
                 </div>
 
-                {/* TCPA consent */}
-                <label className={`flex items-start gap-3 rounded-xl border px-4 py-3 cursor-pointer transition-colors ${
-                  validationErrors.tcpaConsent ? "border-red-500" : "border-[#E2E8F0] hover:border-[#1B2A4A]/40"
-                }`}>
-                  <input
-                    type="checkbox"
-                    checked={tcpaConsent}
-                    onChange={(e) => {
-                      setTcpaConsent(e.target.checked)
-                      if (e.target.checked) setValidationErrors({ ...validationErrors, tcpaConsent: "" })
-                    }}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300 accent-[#1B2A4A]"
-                  />
-                  <span className="text-xs text-[#5A6B7D] leading-snug">
-                    By checking this box, I consent to receive calls and text messages (including autodialed) from {brand.companyName || "the company operating this website"} at the phone number provided. Consent is not a condition of any service. Standard message and data rates may apply. Reply STOP to opt out.
-                  </span>
-                </label>
-                {validationErrors.tcpaConsent && <p className="-mt-2 text-xs text-red-500">{validationErrors.tcpaConsent}</p>}
-
                 {/* Honeypot field */}
                 <input
                   type="text"
@@ -1024,7 +1016,7 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
                     </span>
                   ) : (
                     <>
-                      Get My Cash Offer
+                      {SUBMIT_LABEL}
                       <ArrowRight className="ml-2 h-5 w-5" />
                     </>
                   )}
@@ -1138,6 +1130,7 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
               {stage1Step === STAGE1_STEPS && contactSubmitButton(oneStep ? handleOneStepContactSubmit : handleContactSubmit)}
             </div>
           )}
+          {stage1Step === STAGE1_STEPS && <AgreementLine companyName={brand.companyName} />}
         </div>
       </div>
     )

@@ -15,7 +15,7 @@ import { isAddressAllowed } from "@/lib/service-area"
 type Props = ComponentProps<typeof ZeroDistractionForm> & { companyName?: string }
 
 export function ZeroDistractionFormWithRecordForm({ companyName, ...props }: Props) {
-  if (!RECORD_BRAND.recordForm) return <ZeroDistractionForm {...props} />
+  if (!RECORD_BRAND.recordForm) return <ZeroDistractionForm {...props} companyName={companyName} />
   // No phone on the screen-out page: the /v3 form's screen-out page shows none.
   const brand = { ...RECORD_BRAND, companyName: companyName || RECORD_BRAND.companyName, phoneDisplay: "", phoneHref: "" }
   const areas: ServiceArea[] = props.serviceAreas
