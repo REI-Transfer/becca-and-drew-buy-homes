@@ -382,7 +382,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
 
     // Screened out by the record (listed, property type, equity, Excellent with no lien
     // or motivation): shown here, nothing sent. No answer + Excellent = out, as before.
-    const excellentNoAnswer = condition === "excellent" && excellent === "dq" && !res
+    // An errored check ({success:false}, no verdict) is no answer too.
+    const excellentNoAnswer = condition === "excellent" && excellent === "dq" && !res?.verdict
     if (res?.verdict === "dq" || excellentNoAnswer) {
       leadPendingRef.current = false
       setCheckingMode(null)
@@ -503,7 +504,8 @@ export function RecordSurveyCard({ initialAddress, brand, mode = "two-step", onB
         })
         .catch(() => null)
       const res = await Promise.race([post, new Promise<null>((resolve) => setTimeout(() => resolve(null), EARLY_POST_MAX_WAIT_MS))])
-      answered = !!res
+      // An errored early post ({success:false}) is no answer: Excellent stays screened out.
+      answered = !!res && (res as { success?: boolean }).success !== false
       matched = res?.matched === true
       isMobile = res?.is_mobile === true
       ask = Array.isArray(res?.ask) ? res.ask : []
